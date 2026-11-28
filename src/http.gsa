@@ -271,14 +271,20 @@ pub verified def urlEncode(s: String): String = {
     bufToString(out)
 }
 
-pub verified def httpHeaderGet(headers: List HttpHeader, name: String): Option String =
-    findHeaderRec(headers, asciiLower(name))
-
-verified def findHeaderRec(headers: List HttpHeader, targetLower: String): Option String = match headers {
-    Nil -> None,
-    Cons(HttpHeader(k, v), rest) ->
-        if (asciiLower(k) == targetLower) Some(v)
-        else findHeaderRec(rest, targetLower),
+pub verified def httpHeaderGet(headers: List HttpHeader, name: String): Option String = {
+    let targetLower = asciiLower(name);
+    let cur = cellNew(headers);
+    let found: Cell (Option String) = cellNew(None);
+    while (match (cellGet(found), cellGet(cur)) { (None, Cons(_, _)) -> true, _ -> false }) {
+        match cellGet(cur) {
+            Cons(HttpHeader(k, v), rest) -> {
+                if (asciiLower(k) == targetLower) cellSet(found, Some(v)) else ();
+                cellSet(cur, rest)
+            },
+            Nil -> (),
+        }
+    };
+    cellGet(found)
 }
 
 pub verified def parseStatusLine(line: String): Result Int String = {
@@ -309,32 +315,57 @@ pub verified def parseStatusLine(line: String): Result Int String = {
     }
 }
 
-pub verified def parseHeadersList(lines: List String): List HttpHeader = match lines {
-    Nil -> Nil,
-    Cons(line, rest) -> {
-        let trimmed = strTrim(line);
-        let n = strLen(trimmed);
-        let colon = cellNew(-1);
-        let i = cellNew(0);
-        while (cellGet(i) < n && cellGet(colon) < 0)
-            invariant 0 <= cellGet(i) && cellGet(i) <= n
-            invariant cellGet(colon) < 0 || (0 <= cellGet(colon) && cellGet(colon) < cellGet(i))
-            decreases n - cellGet(i)
-        {
-            let idx = cellGet(i);
-            if (strByteAt(trimmed, idx) == 58) cellSet(colon, idx) else ();
-            cellSet(i, idx + 1)
-        };
-        let cIdx = cellGet(colon);
-        let tail = parseHeadersList(rest);
-        if (cIdx > 0) {
-            let k = strTrim(strSlice(trimmed, 0, cIdx));
-            let v = strTrim(strSlice(trimmed, cIdx + 1, n));
-            Cons(HttpHeader(k, v), tail)
-        } else {
-            tail
+verified def parseSingleHeader(line: String): Option HttpHeader = {
+    let trimmed = strTrim(line);
+    let n = strLen(trimmed);
+    let colon = cellNew(-1);
+    let i = cellNew(0);
+    while (cellGet(i) < n && cellGet(colon) < 0)
+        invariant 0 <= cellGet(i) && cellGet(i) <= n
+        invariant cellGet(colon) < 0 || (0 <= cellGet(colon) && cellGet(colon) < cellGet(i))
+        decreases n - cellGet(i)
+    {
+        let idx = cellGet(i);
+        if (strByteAt(trimmed, idx) == 58) cellSet(colon, idx) else ();
+        cellSet(i, idx + 1)
+    };
+    let cIdx = cellGet(colon);
+    if (cIdx > 0) {
+        let k = strTrim(strSlice(trimmed, 0, cIdx));
+        let v = strTrim(strSlice(trimmed, cIdx + 1, n));
+        Some(HttpHeader(k, v))
+    } else {
+        None
+    }
+}
+
+pub verified def parseHeadersList(lines: List String): List HttpHeader = {
+    let rev: Cell (List HttpHeader) = cellNew(Nil);
+    let cur = cellNew(lines);
+    while (match cellGet(cur) { Nil -> false, _ -> true }) {
+        match cellGet(cur) {
+            Cons(line, rest) -> {
+                match parseSingleHeader(line) {
+                    Some(h) -> cellSet(rev, Cons(h, cellGet(rev))),
+                    None -> (),
+                };
+                cellSet(cur, rest)
+            },
+            Nil -> (),
         }
-    },
+    };
+    let out: Cell (List HttpHeader) = cellNew(Nil);
+    let rcur = cellNew(cellGet(rev));
+    while (match cellGet(rcur) { Nil -> false, _ -> true }) {
+        match cellGet(rcur) {
+            Cons(h, rest) -> {
+                cellSet(out, Cons(h, cellGet(out)));
+                cellSet(rcur, rest)
+            },
+            Nil -> (),
+        }
+    };
+    cellGet(out)
 }
 
 def readHttpHeaderBlock(stream): forall s. (ByteStream s) => s -> Result String String = {
@@ -426,7 +457,7 @@ verified def parseHexInt(raw: String): Result Int String
         let bad = cellNew(false);
         while (cellGet(i) < n && !cellGet(bad))
             invariant 0 <= cellGet(i) && cellGet(i) <= n
-            invariant cellGet(acc) >= 0 && cellGet(acc) <= 134217727
+            invariant cellGet(acc) >= 0 && cellGet(acc) <= 2147483647
             decreases n - cellGet(i)
         {
             let b = strByteAt(s, cellGet(i));
@@ -441,7 +472,7 @@ verified def parseHexInt(raw: String): Result Int String
                 if (dig < 0) {
                     cellSet(bad, true);
                     cellSet(i, n)
-                } else if (cellGet(acc) > 8388607) {
+                } else if (cellGet(acc) > 134217727) {
                     cellSet(bad, true);
                     cellSet(i, n)
                 } else {
@@ -453,32 +484,6 @@ verified def parseHexInt(raw: String): Result Int String
         if (cellGet(bad)) Err("invalid hex chunk size: " + s)
         else Ok(cellGet(acc))
     }
-}
-
-verified def bufJoinRev(parts: List String): String = {
-    let rev = cellNew(Nil);
-    let cur = cellNew(parts);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
-            Cons(h, t) -> {
-                cellSet(rev, Cons(h, cellGet(rev)));
-                cellSet(cur, t)
-            },
-            Nil -> (),
-        }
-    };
-    let out = bufNew();
-    let cur2 = cellNew(cellGet(rev));
-    while (match cellGet(cur2) { Nil -> false, _ -> true }) {
-        match cellGet(cur2) {
-            Cons(h, t) -> {
-                bufPushStr(out, h);
-                cellSet(cur2, t)
-            },
-            Nil -> (),
-        }
-    };
-    bufToString(out)
 }
 
 verified def findNewline(raw: String, start: Int, n: Int): Int
@@ -498,60 +503,76 @@ verified def findNewline(raw: String, start: Int, n: Int): Int
     cellGet(nl)
 }
 
-verified def decodeChunkedRec(raw: String, n: Int, pos: Int, accRev: List String): Result (List String) String
-    requires 0 <= pos && pos <= n && n <= strLen(raw)
-    decreases n - pos
-= if (pos >= n) {
-    Ok(accRev)
-} else {
-    let lineEnd = findNewline(raw, pos, n);
-    if (lineEnd < 0) {
-        Err("unterminated chunk size line")
-    } else {
-        let sizeLine = strSlice(raw, pos, lineEnd);
-        match parseHexInt(sizeLine) {
-            Err(e) -> Err(e),
-            Ok(chunkLen) ->
-                if (chunkLen == 0) {
-                    Ok(accRev)
-                } else {
-                    let dataStart = lineEnd + 1;
-                    if (chunkLen < 0 || chunkLen > n - dataStart) {
-                        Err("truncated chunked body")
+pub verified def decodeChunkedBody(raw: String): Result String String = {
+    let out = bufNew();
+    let n = strLen(raw);
+    let pos = cellNew(0);
+    let done = cellNew(false);
+    let failed = cellNew(false);
+    let err = cellNew("");
+    while (!cellGet(done) && !cellGet(failed) && cellGet(pos) < n)
+        invariant 0 <= cellGet(pos) && cellGet(pos) <= n
+        decreases n - cellGet(pos)
+    {
+        let start = cellGet(pos);
+        let lineEnd = findNewline(raw, start, n);
+        let nextPos = if (lineEnd < 0) {
+            cellSet(err, "unterminated chunk size line");
+            cellSet(failed, true);
+            n
+        } else {
+            let sizeLine = strSlice(raw, start, lineEnd);
+            match parseHexInt(sizeLine) {
+                Err(e) -> {
+                    cellSet(err, e);
+                    cellSet(failed, true);
+                    n
+                },
+                Ok(chunkLen) ->
+                    if (chunkLen == 0) {
+                        cellSet(done, true);
+                        n
                     } else {
-                        let dataEnd = dataStart + chunkLen;
-                        let chunk = strSlice(raw, dataStart, dataEnd);
-                        let nextPos =
+                        let dataStart = lineEnd + 1;
+                        if (chunkLen < 0 || chunkLen > n - dataStart) {
+                            cellSet(err, "truncated chunked body");
+                            cellSet(failed, true);
+                            n
+                        } else {
+                            let dataEnd = dataStart + chunkLen;
+                            bufPushStr(out, strSlice(raw, dataStart, dataEnd));
                             if (dataEnd < n - 1 && strByteAt(raw, dataEnd) == 13 && strByteAt(raw, dataEnd + 1) == 10) dataEnd + 2
                             else if (dataEnd < n && strByteAt(raw, dataEnd) == 10) dataEnd + 1
-                            else dataEnd;
-                        decodeChunkedRec(raw, n, nextPos, Cons(chunk, accRev))
-                    }
-                },
-        }
-    }
+                            else dataEnd
+                        }
+                    },
+            }
+        };
+        cellSet(pos, nextPos)
+    };
+    if (cellGet(failed)) Err(cellGet(err))
+    else Ok(bufToString(out))
 }
-
-pub verified def decodeChunkedBody(raw: String): Result String String =
-    match decodeChunkedRec(raw, strLen(raw), 0, Nil) {
-        Err(e) -> Err(e),
-        Ok(parts) -> Ok(bufJoinRev(parts)),
-    }
 
 verified def hasHeaderName(headers: List HttpHeader, targetLower: String): Bool = match httpHeaderGet(headers, targetLower) {
     Some(_) -> true,
     None -> false,
 }
 
-verified def pushHeaders(buf: std.buf.StringBuf, headers: List HttpHeader): Void = match headers {
-    Nil -> (),
-    Cons(HttpHeader(k, v), rest) -> {
-        bufPushStr(buf, k);
-        bufPushStr(buf, ": ");
-        bufPushStr(buf, v);
-        bufPushStr(buf, "\r\n");
-        pushHeaders(buf, rest)
-    },
+verified def pushHeaders(buf: std.buf.StringBuf, headers: List HttpHeader): Void = {
+    let cur = cellNew(headers);
+    while (match cellGet(cur) { Nil -> false, _ -> true }) {
+        match cellGet(cur) {
+            Cons(HttpHeader(k, v), rest) -> {
+                bufPushStr(buf, k);
+                bufPushStr(buf, ": ");
+                bufPushStr(buf, v);
+                bufPushStr(buf, "\r\n");
+                cellSet(cur, rest)
+            },
+            Nil -> (),
+        }
+    }
 }
 
 verified def matchAt(haystack: String, offset: Int, needle: String, nn: Int): Bool

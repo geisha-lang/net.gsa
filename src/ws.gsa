@@ -53,33 +53,15 @@ verified def trimAscii(s: String): String
     strSlice(s, loVal, cellGet(hi))
 }
 
-verified def sha1Into(input: String, digest: MutArray Int): Void
-    requires strLen(input) <= 1073741824 && arrayLen(digest) == 20
+verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
+    requires arrayLen(digest) == 20
 = {
-    let msgLen = strLen(input);
-    let totalLen = ((msgLen + 9 + 63) / 64) * 64;
-    let buf = arrayNew(totalLen, 0);
-    let i = cellNew(0);
-    while (cellGet(i) < msgLen)
-        invariant 0 <= cellGet(i) && cellGet(i) <= msgLen
-        decreases msgLen - cellGet(i)
-    {
-        let idx = cellGet(i);
-        arraySet(buf, idx, strByteAt(input, idx));
-        cellSet(i, idx + 1)
-    };
-    arraySet(buf, msgLen, 128);
-    let bitLen = intToI64(msgLen) * intToI64(8);
-    let bi = cellNew(0);
-    while (cellGet(bi) < 8)
-        invariant 0 <= cellGet(bi) && cellGet(bi) <= 8
-        decreases 8 - cellGet(bi)
-    {
-        let k = cellGet(bi);
-        let shift = (7 - k) * 8;
-        arraySet(buf, totalLen - 8 + k, i64ToInt((bitLen >>> shift) & intToI64(255)));
-        cellSet(bi, k + 1)
-    };
+    let n1 = strLen(part1);
+    let n2 = strLen(part2);
+    let n1_64 = intToI64(n1);
+    let msgLen64 = n1_64 + intToI64(n2);
+    let totalLen64 = ((msgLen64 + intToI64(9) + intToI64(63)) / intToI64(64)) * intToI64(64);
+    let numBlocks = i64ToInt(totalLen64 / intToI64(64));
 
     let h0 = cellNew(1732584193);
     let h1 = cellNew(-271733879);
@@ -87,35 +69,61 @@ verified def sha1Into(input: String, digest: MutArray Int): Void
     let h3 = cellNew(271733878);
     let h4 = cellNew(-1009589776);
 
+    let block = arrayNew(64, 0);
     let w = arrayNew(80, 0);
-    let off = cellNew(0);
-    while (cellGet(off) < totalLen)
-        invariant 0 <= cellGet(off) && cellGet(off) <= totalLen && cellGet(off) % 64 == 0
-        decreases totalLen - cellGet(off)
+    let bi = cellNew(0);
+    while (cellGet(bi) < numBlocks)
+        invariant 0 <= cellGet(bi) && cellGet(bi) <= numBlocks
+        decreases numBlocks - cellGet(bi)
     {
-        let base = cellGet(off);
+        let blkOff64 = intToI64(cellGet(bi)) * intToI64(64);
+        let k = cellNew(0);
+        while (cellGet(k) < 64)
+            invariant 0 <= cellGet(k) && cellGet(k) <= 64
+            decreases 64 - cellGet(k)
+        {
+            let kk = cellGet(k);
+            let idx64 = blkOff64 + intToI64(kk);
+            let b = if (idx64 < n1_64) {
+                strByteAt(part1, i64ToInt(idx64)) & 255
+            } else if (idx64 < msgLen64) {
+                strByteAt(part2, i64ToInt(idx64 - n1_64)) & 255
+            } else if (idx64 == msgLen64) {
+                128
+            } else if (idx64 >= totalLen64 - intToI64(8)) {
+                let tailIdx = i64ToInt(idx64 - (totalLen64 - intToI64(8)));
+                let shift = (7 - tailIdx) * 8;
+                let bitLen64 = msgLen64 * intToI64(8);
+                i64ToInt((bitLen64 >>> shift) & intToI64(255))
+            } else {
+                0
+            };
+            arraySet(block, kk, b);
+            cellSet(k, kk + 1)
+        };
+
         let j = cellNew(0);
         while (cellGet(j) < 16)
             invariant 0 <= cellGet(j) && cellGet(j) <= 16
             decreases 16 - cellGet(j)
         {
-            let k = cellGet(j);
-            let b0 = arrayGet(buf, base + k * 4);
-            let b1 = arrayGet(buf, base + k * 4 + 1);
-            let b2 = arrayGet(buf, base + k * 4 + 2);
-            let b3 = arrayGet(buf, base + k * 4 + 3);
-            arraySet(w, k, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3);
-            cellSet(j, k + 1)
+            let jk = cellGet(j);
+            let b0 = arrayGet(block, jk * 4);
+            let b1 = arrayGet(block, jk * 4 + 1);
+            let b2 = arrayGet(block, jk * 4 + 2);
+            let b3 = arrayGet(block, jk * 4 + 3);
+            arraySet(w, jk, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3);
+            cellSet(j, jk + 1)
         };
         let j2 = cellNew(16);
         while (cellGet(j2) < 80)
             invariant 16 <= cellGet(j2) && cellGet(j2) <= 80
             decreases 80 - cellGet(j2)
         {
-            let k = cellGet(j2);
-            let xv = arrayGet(w, k - 3) ^ arrayGet(w, k - 8) ^ arrayGet(w, k - 14) ^ arrayGet(w, k - 16);
-            arraySet(w, k, rotl32(xv, 1));
-            cellSet(j2, k + 1)
+            let jk = cellGet(j2);
+            let xv = arrayGet(w, jk - 3) ^ arrayGet(w, jk - 8) ^ arrayGet(w, jk - 14) ^ arrayGet(w, jk - 16);
+            arraySet(w, jk, rotl32(xv, 1));
+            cellSet(j2, jk + 1)
         };
 
         let a = cellNew(cellGet(h0));
@@ -158,7 +166,7 @@ verified def sha1Into(input: String, digest: MutArray Int): Void
         cellSet(h2, cellGet(h2) + cellGet(c));
         cellSet(h3, cellGet(h3) + cellGet(d));
         cellSet(h4, cellGet(h4) + cellGet(e));
-        cellSet(off, base + 64)
+        cellSet(bi, cellGet(bi) + 1)
     };
 
     let words = arrayNew(5, 0);
@@ -172,59 +180,61 @@ verified def sha1Into(input: String, digest: MutArray Int): Void
         invariant 0 <= cellGet(wi) && cellGet(wi) <= 5
         decreases 5 - cellGet(wi)
     {
-        let k = cellGet(wi);
-        let word = arrayGet(words, k);
-        arraySet(digest, k * 4, (word >>> 24) & 255);
-        arraySet(digest, k * 4 + 1, (word >>> 16) & 255);
-        arraySet(digest, k * 4 + 2, (word >>> 8) & 255);
-        arraySet(digest, k * 4 + 3, word & 255);
-        cellSet(wi, k + 1)
+        let wk = cellGet(wi);
+        let word = arrayGet(words, wk);
+        arraySet(digest, wk * 4, (word >>> 24) & 255);
+        arraySet(digest, wk * 4 + 1, (word >>> 16) & 255);
+        arraySet(digest, wk * 4 + 2, (word >>> 8) & 255);
+        arraySet(digest, wk * 4 + 3, word & 255);
+        cellSet(wi, wk + 1)
     }
 }
 
-verified def sha1Bytes(input: String): MutArray Int
-    requires strLen(input) <= 1073741824
-    ensures res -> arrayLen(res) == 20
+verified def b64Char(alphabet: String, idx: Int): String
+    requires strLen(alphabet) == 64 && idx >= 0 && idx < 64
+    ensures res -> strLen(res) == 1
+= strSlice(alphabet, idx, idx + 1)
+
+verified def b64Group3(alphabet: String, b0: Int, b1: Int, b2: Int): String
+    requires strLen(alphabet) == 64
+    ensures res -> strLen(res) == 4
 = {
-    let digest = arrayNew(20, 0);
-    sha1Into(input, digest);
-    digest
+    let triple = ((b0 & 255) << 16) | ((b1 & 255) << 8) | (b2 & 255);
+    let c0 = b64Char(alphabet, (triple >>> 18) & 63);
+    let c1 = b64Char(alphabet, (triple >>> 12) & 63);
+    let c2 = b64Char(alphabet, (triple >>> 6) & 63);
+    let c3 = b64Char(alphabet, triple & 63);
+    strConcat(strConcat(c0, c1), strConcat(c2, c3))
 }
 
-verified def base64EncodeBytes(bytes: MutArray Int, len: Int): String
-    requires len >= 0 && len <= arrayLen(bytes) && len <= 1073741820
+verified def base64Encode20(digest: MutArray Int): String
+    requires arrayLen(digest) == 20
+    ensures res -> strLen(res) == 28
 = {
     let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let out = bufNew();
-    let i = cellNew(0);
-    while (cellGet(i) < len)
-        invariant 0 <= cellGet(i) && cellGet(i) <= len + 2
-        decreases len + 2 - cellGet(i)
-    {
-        let idx = cellGet(i);
-        let b0 = arrayGet(bytes, idx) & 255;
-        let has1 = idx + 1 < len;
-        let has2 = idx + 2 < len;
-        let b1 = if (has1) arrayGet(bytes, idx + 1) & 255 else 0;
-        let b2 = if (has2) arrayGet(bytes, idx + 2) & 255 else 0;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        bufPushByte(out, strByteAt(alphabet, (triple >>> 18) & 63));
-        bufPushByte(out, strByteAt(alphabet, (triple >>> 12) & 63));
-        if (has1) bufPushByte(out, strByteAt(alphabet, (triple >>> 6) & 63))
-        else bufPushByte(out, 61);
-        if (has2) bufPushByte(out, strByteAt(alphabet, triple & 63))
-        else bufPushByte(out, 61);
-        cellSet(i, idx + 3)
-    };
-    bufToString(out)
+    let g0 = b64Group3(alphabet, arrayGet(digest, 0), arrayGet(digest, 1), arrayGet(digest, 2));
+    let g1 = b64Group3(alphabet, arrayGet(digest, 3), arrayGet(digest, 4), arrayGet(digest, 5));
+    let g2 = b64Group3(alphabet, arrayGet(digest, 6), arrayGet(digest, 7), arrayGet(digest, 8));
+    let g3 = b64Group3(alphabet, arrayGet(digest, 9), arrayGet(digest, 10), arrayGet(digest, 11));
+    let g4 = b64Group3(alphabet, arrayGet(digest, 12), arrayGet(digest, 13), arrayGet(digest, 14));
+    let g5 = b64Group3(alphabet, arrayGet(digest, 15), arrayGet(digest, 16), arrayGet(digest, 17));
+    let t6 = ((arrayGet(digest, 18) & 255) << 16) | ((arrayGet(digest, 19) & 255) << 8);
+    let g6 = strConcat(
+        strConcat(b64Char(alphabet, (t6 >>> 18) & 63), b64Char(alphabet, (t6 >>> 12) & 63)),
+        strConcat(b64Char(alphabet, (t6 >>> 6) & 63), "=")
+    );
+    let p0 = strConcat(g0, g1);
+    let p1 = strConcat(g2, g3);
+    let p2 = strConcat(g4, g5);
+    strConcat(strConcat(p0, p1), strConcat(p2, g6))
 }
 
 pub verified def wsAcceptKey(clientKey: String): String
-    requires strLen(clientKey) <= 1000000000
+    ensures res -> strLen(res) == 28
 = {
     let digest = arrayNew(20, 0);
-    sha1Into(strConcat(trimAscii(clientKey), "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"), digest);
-    base64EncodeBytes(digest, 20)
+    sha1Into2(trimAscii(clientKey), "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", digest);
+    base64Encode20(digest)
 }
 
 // ---- HTTP Upgrade handshake (generic over `ByteStream s`) ----
@@ -293,30 +303,45 @@ def readHttpHeaders(stream): forall s. (ByteStream s) => s -> Result String Stri
     else Ok(bufToString(out))
 }
 
-verified def findHeaderValue(lines: List String, targetLower: String): Option String = match lines {
-    Nil -> None,
-    Cons(line, rest) -> {
-        let n = strLen(line);
-        let colon = cellNew(-1);
-        let i = cellNew(0);
-        while (cellGet(i) < n && cellGet(colon) < 0)
-            invariant 0 <= cellGet(i) && cellGet(i) <= n
-            invariant cellGet(colon) < 0 || (0 <= cellGet(colon) && cellGet(colon) < cellGet(i))
-            decreases n - cellGet(i)
-        {
-            let idx = cellGet(i);
-            if (strByteAt(line, idx) == 58) cellSet(colon, idx) else ();
-            cellSet(i, idx + 1)
-        };
-        let cIdx = cellGet(colon);
-        if (cIdx > 0) {
-            let name = asciiLower(trimAscii(strSlice(line, 0, cIdx)));
-            if (name == targetLower) Some(trimAscii(strSlice(line, cIdx + 1, n)))
-            else findHeaderValue(rest, targetLower)
-        } else {
-            findHeaderValue(rest, targetLower)
+verified def matchHeaderLine(line: String, targetLower: String): Option String = {
+    let n = strLen(line);
+    let colon = cellNew(-1);
+    let i = cellNew(0);
+    while (cellGet(i) < n && cellGet(colon) < 0)
+        invariant 0 <= cellGet(i) && cellGet(i) <= n
+        invariant cellGet(colon) < 0 || (0 <= cellGet(colon) && cellGet(colon) < cellGet(i))
+        decreases n - cellGet(i)
+    {
+        let idx = cellGet(i);
+        if (strByteAt(line, idx) == 58) cellSet(colon, idx) else ();
+        cellSet(i, idx + 1)
+    };
+    let cIdx = cellGet(colon);
+    if (cIdx > 0) {
+        let name = asciiLower(trimAscii(strSlice(line, 0, cIdx)));
+        if (name == targetLower) Some(trimAscii(strSlice(line, cIdx + 1, n)))
+        else None
+    } else {
+        None
+    }
+}
+
+verified def findHeaderValue(lines: List String, targetLower: String): Option String = {
+    let cur = cellNew(lines);
+    let found: Cell (Option String) = cellNew(None);
+    while (match (cellGet(found), cellGet(cur)) { (None, Cons(_, _)) -> true, _ -> false }) {
+        match cellGet(cur) {
+            Cons(line, rest) -> {
+                match matchHeaderLine(line, targetLower) {
+                    Some(v) -> cellSet(found, Some(v)),
+                    None -> (),
+                };
+                cellSet(cur, rest)
+            },
+            Nil -> (),
         }
-    },
+    };
+    cellGet(found)
 }
 
 pub verified def wsBuildAcceptResponse(acceptKey: String): String =
@@ -341,15 +366,12 @@ pub def wsAccept(stream): forall s. (ByteStream s) => s -> Result (WsConn s) Str
     let lines = strSplitChar(raw, '\n');
     match findHeaderValue(lines, "sec-websocket-key") {
         None -> Err("missing Sec-WebSocket-Key header"),
-        Some(key) ->
-            if (strLen(key) > 1000000000) {
-                Err("Sec-WebSocket-Key header too large")
-            } else {
-                let accept = wsAcceptKey(key);
-                let resp = wsBuildAcceptResponse(accept);
-                let _ = streamWrite(stream, resp)?;
-                Ok(WsConn(stream))
-            },
+        Some(key) -> {
+            let accept = wsAcceptKey(key);
+            let resp = wsBuildAcceptResponse(accept);
+            let _ = streamWrite(stream, resp)?;
+            Ok(WsConn(stream))
+        },
     }
 }
 
@@ -591,34 +613,21 @@ pub def wsRecv(conn): forall s. (ByteStream s) => WsConn s -> Result WsMessage S
 def wsSendFrame(conn, opcode, payload, masked): forall s. (ByteStream s) => (WsConn s, Int, String, Bool) -> Result Void String = match conn {
     WsConn(stream) -> {
         let n = strLen(payload);
-        let hdrLen = if (n < 126) 2 else if (n < 65536) 4 else 10;
-        let maskLen = if (masked) 4 else 0;
-        let total = hdrLen + maskLen + n;
+        let hdr = wsEncodeFrameHeader(opcode, n, masked, 55, 250, 33, 61);
+        let hdrTotal = arrayLen(hdr);
+        let total = hdrTotal + n;
         let frame = ptrAllocBytes(total);
-        ptrSetByte(frame, 0, 128 | (opcode & 15));
-        let maskBit = if (masked) 128 else 0;
-        if (n < 126) {
-            ptrSetByte(frame, 1, maskBit | n)
-        } else if (n < 65536) {
-            ptrSetByte(frame, 1, maskBit | 126);
-            ptrSetByte(frame, 2, (n >>> 8) & 255);
-            ptrSetByte(frame, 3, n & 255)
-        } else {
-            ptrSetByte(frame, 1, maskBit | 127);
-            ptrSetByte(frame, 2, 0);
-            ptrSetByte(frame, 3, 0);
-            ptrSetByte(frame, 4, 0);
-            ptrSetByte(frame, 5, 0);
-            ptrSetByte(frame, 6, (n >>> 24) & 255);
-            ptrSetByte(frame, 7, (n >>> 16) & 255);
-            ptrSetByte(frame, 8, (n >>> 8) & 255);
-            ptrSetByte(frame, 9, n & 255)
+        let hi = cellNew(0);
+        while (cellGet(hi) < hdrTotal)
+            invariant 0 <= cellGet(hi) && cellGet(hi) <= hdrTotal
+            decreases hdrTotal - cellGet(hi)
+        {
+            let hidx = cellGet(hi);
+            ptrSetByte(frame, hidx, arrayGet(hdr, hidx));
+            cellSet(hi, hidx + 1)
         };
         if (masked) {
-            ptrSetByte(frame, hdrLen, 55);
-            ptrSetByte(frame, hdrLen + 1, 250);
-            ptrSetByte(frame, hdrLen + 2, 33);
-            ptrSetByte(frame, hdrLen + 3, 61);
+            let maskBase = hdrTotal - 4;
             let i = cellNew(0);
             while (cellGet(i) < n)
                 invariant 0 <= cellGet(i) && cellGet(i) <= n
@@ -626,12 +635,12 @@ def wsSendFrame(conn, opcode, payload, masked): forall s. (ByteStream s) => (WsC
             {
                 let idx = cellGet(i);
                 let b = strByteAt(payload, idx) & 255;
-                let mk = ptrByteAt(frame, hdrLen + (idx & 3)) & 255;
-                ptrSetByte(frame, hdrLen + 4 + idx, b ^ mk);
+                let mk = ptrByteAt(frame, maskBase + (idx & 3)) & 255;
+                ptrSetByte(frame, hdrTotal + idx, b ^ mk);
                 cellSet(i, idx + 1)
             }
         } else {
-            if (n > 0) ptrCopyFromStr(frame, hdrLen, payload, n) else ()
+            if (n > 0) ptrCopyFromStr(frame, hdrTotal, payload, n) else ()
         };
         streamWritePtr(stream, frame, total)
     },

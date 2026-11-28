@@ -2,6 +2,7 @@
 
 use std.option.{Some, None}
 use std.result.{Result, Ok, Err}
+use std.buf.{bufNew, bufPushStr, bufToString}
 use std.str.{intToStr, strStartsWith}
 use std.task.{spawn, await}
 use sys.net.{tcpListen, tcpLocalPort, tcpAccept, tcpCloseListener}
@@ -88,6 +89,26 @@ def testHttpHelpers(): Result Void String = {
     assertTrue("parseUrl rejects port > 65535", badPort)?;
     let badTrunc = match decodeChunkedBody("FF\r\nabc") { Ok(_) -> false, Err(_) -> true };
     assertTrue("decodeChunkedBody rejects truncated chunk", badTrunc)?;
+    let maxHexTrunc = match decodeChunkedBody("7fffffff\r\nabc") {
+        Ok(_) -> Err("expected error"),
+        Err(e) -> Ok(e),
+    };
+    let isTruncNotOverflow = match maxHexTrunc {
+        Ok(e) -> e == "truncated chunked body",
+        Err(_) -> false,
+    };
+    assertTrue("parseHexInt accepts 0x7fffffff without overflow", isTruncNotOverflow)?;
+
+    let manyBuf = bufNew();
+    let ci = cellNew(0);
+    while (cellGet(ci) < 5000) {
+        bufPushStr(manyBuf, "1\r\na\r\n");
+        cellSet(ci, cellGet(ci) + 1)
+    };
+    bufPushStr(manyBuf, "0\r\n\r\n");
+    let decoded5k = decodeChunkedBody(bufToString(manyBuf))?;
+    assertTrue("decodeChunkedBody 5000 chunks length", strLen(decoded5k) == 5000)?;
+    assertTrue("decodeChunkedBody 5000 chunks bytes", strByteAt(decoded5k, 0) == 97 && strByteAt(decoded5k, 4999) == 97)?;
 
     let st = parseStatusLine("HTTP/1.1 200 OK")?;
     assertTrue("parseStatusLine 200", st == 200)?;
@@ -102,6 +123,11 @@ def testHttpHelpers(): Result Void String = {
     assertTrue(
         "RFC 6455 wsAcceptKey vector",
         wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    )?;
+    assertTrue(
+        "wsAcceptKey trims whitespace and has len 28",
+        wsAcceptKey("  dGhlIHNhbXBsZSBub25jZQ==  ") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" &&
+        strLen(wsAcceptKey("abc")) == 28
     )?;
     assertTrue("wsFrameHeaderLen small unmasked", wsFrameHeaderLen(5, false) == 2)?;
     assertTrue("wsFrameHeaderLen 126 masked", wsFrameHeaderLen(200, true) == 8)?;
