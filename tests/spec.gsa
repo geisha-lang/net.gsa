@@ -2,14 +2,23 @@
 
 use std.option.{Some, None}
 use std.result.{Result, Ok, Err}
-use std.str.intToStr
+use std.buf.{bufNew, bufPushStr, bufToString}
+use std.str.{intToStr, strStartsWith}
 use std.task.{spawn, await}
 use sys.net.{tcpListen, tcpLocalPort, tcpAccept, tcpCloseListener}
 use sys.io.eprintLn
 use sys.proc.exit
 
-use net.ws.{WsText, wsAccept, wsConnect, wsSendText, wsSendTextMasked, wsRecv, wsClose}
-use net.http.{HttpHeader, httpsGet, httpHeaderGet, urlEncode, decodeChunkedBody}
+use net.ws.{
+    WsText, wsAccept, wsConnect, wsSendText, wsSendTextMasked, wsRecv, wsClose,
+    wsAcceptKey, wsFrameHeaderLen, wsEncodeFrameHeader, wsDecodeHeader2,
+    wsDecodeExtendedLen16, wsDecodeExtendedLen64, wsMaskPayloadBytes, wsUnmaskBytes,
+    wsBuildUpgradeRequest, wsBuildAcceptResponse
+}
+use net.http.{
+    HttpHeader, httpsGet, httpHeaderGet, urlEncode, decodeChunkedBody,
+    parseUrl, parseStatusLine, parseHeadersList, buildHttpRequest
+}
 
 def assertTrue(label: String, ok: Bool): Result Void String =
     if (ok) Ok(()) else Err("ASSERT FAILED: " + label)
@@ -57,7 +66,85 @@ def testHttpHelpers(): Result Void String = {
         Some(v) -> assertTrue("case-insensitive header lookup", v == "application/json")?,
         None -> assertTrue("header missing", false)?,
     };
-    printLn("  [PASS] net.http: URL encoding, chunked decoding & header lookup");
+
+    match parseUrl("https://api.example.com:8443/v1/ticker?sym=BTC") {
+        Ok(u) -> {
+            assertTrue("parseUrl scheme", u.scheme == "https")?;
+            assertTrue("parseUrl host", u.host == "api.example.com")?;
+            assertTrue("parseUrl port", u.port == 8443)?;
+            assertTrue("parseUrl path", u.path == "/v1/ticker?sym=BTC")?;
+        },
+        Err(e) -> assertTrue("parseUrl valid https failed: " + e, false)?,
+    };
+    match parseUrl("ws://[::1]/chat") {
+        Ok(u) -> {
+            assertTrue("parseUrl IPv6 scheme", u.scheme == "ws")?;
+            assertTrue("parseUrl IPv6 host", u.host == "::1")?;
+            assertTrue("parseUrl IPv6 default port", u.port == 80)?;
+            assertTrue("parseUrl IPv6 path", u.path == "/chat")?;
+        },
+        Err(e) -> assertTrue("parseUrl IPv6 failed: " + e, false)?,
+    };
+    let badPort = match parseUrl("http://example.com:70000/") { Ok(_) -> false, Err(_) -> true };
+    assertTrue("parseUrl rejects port > 65535", badPort)?;
+    let badTrunc = match decodeChunkedBody("FF\r\nabc") { Ok(_) -> false, Err(_) -> true };
+    assertTrue("decodeChunkedBody rejects truncated chunk", badTrunc)?;
+    let maxHexTrunc = match decodeChunkedBody("7fffffff\r\nabc") {
+        Ok(_) -> Err("expected error"),
+        Err(e) -> Ok(e),
+    };
+    let isTruncNotOverflow = match maxHexTrunc {
+        Ok(e) -> e == "truncated chunked body",
+        Err(_) -> false,
+    };
+    assertTrue("parseHexInt accepts 0x7fffffff without overflow", isTruncNotOverflow)?;
+
+    let manyBuf = bufNew();
+    let ci = cellNew(0);
+    while (cellGet(ci) < 5000) {
+        bufPushStr(manyBuf, "1\r\na\r\n");
+        cellSet(ci, cellGet(ci) + 1)
+    };
+    bufPushStr(manyBuf, "0\r\n\r\n");
+    let decoded5k = decodeChunkedBody(bufToString(manyBuf))?;
+    assertTrue("decodeChunkedBody 5000 chunks length", strLen(decoded5k) == 5000)?;
+    assertTrue("decodeChunkedBody 5000 chunks bytes", strByteAt(decoded5k, 0) == 97 && strByteAt(decoded5k, 4999) == 97)?;
+
+    let st = parseStatusLine("HTTP/1.1 200 OK")?;
+    assertTrue("parseStatusLine 200", st == 200)?;
+    let parsedHs = parseHeadersList(["Content-Type: text/plain\r", "X-Custom: ok\r"]);
+    match httpHeaderGet(parsedHs, "x-custom") {
+        Some(v) -> assertTrue("parseHeadersList", v == "ok")?,
+        None -> assertTrue("parseHeadersList missing", false)?,
+    };
+    let reqStr = buildHttpRequest("GET", "example.com", 443, 443, "/hello", Nil, "");
+    assertTrue("buildHttpRequest starts with GET", strStartsWith(reqStr, "GET /hello HTTP/1.1\r\n"))?;
+
+    assertTrue(
+        "RFC 6455 wsAcceptKey vector",
+        wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    )?;
+    assertTrue(
+        "wsAcceptKey trims whitespace and has len 28",
+        wsAcceptKey("  dGhlIHNhbXBsZSBub25jZQ==  ") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" &&
+        strLen(wsAcceptKey("abc")) == 28
+    )?;
+    assertTrue("wsFrameHeaderLen small unmasked", wsFrameHeaderLen(5, false) == 2)?;
+    assertTrue("wsFrameHeaderLen 126 masked", wsFrameHeaderLen(200, true) == 8)?;
+    assertTrue("wsFrameHeaderLen 64-bit masked", wsFrameHeaderLen(70000, true) == 14)?;
+    let hdr = wsEncodeFrameHeader(1, 200, true, 1, 2, 3, 4);
+    assertTrue("wsEncodeFrameHeader len", arrayLen(hdr) == 8)?;
+    let (op, mk, l7) = wsDecodeHeader2(arrayGet(hdr, 0), arrayGet(hdr, 1));
+    assertTrue("wsDecodeHeader2", op == 1 && mk && l7 == 126)?;
+    assertTrue("wsDecodeExtendedLen16", wsDecodeExtendedLen16(arrayGet(hdr, 2), arrayGet(hdr, 3)) == 200)?;
+    assertTrue("wsDecodeExtendedLen64 high-bit reject", wsDecodeExtendedLen64(1, 0, 0, 0, 0, 0, 0, 1) == -1)?;
+    let masked = wsMaskPayloadBytes("abcd", 11, 22, 33, 44);
+    wsUnmaskBytes(masked, 4, 11, 22, 33, 44);
+    assertTrue("wsMask/Unmask roundtrip", arrayGet(masked, 0) == 97 && arrayGet(masked, 3) == 100)?;
+    let _ = wsBuildUpgradeRequest("example.com", "/ws", "abc", "");
+    let _ = wsBuildAcceptResponse("xyz");
+
+    printLn("  [PASS] net.http & net.ws: URL parsing, HTTP/chunked, RFC 6455 framing & SHA-1 accept key");
     Ok(())
 }
 

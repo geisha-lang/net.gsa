@@ -8,21 +8,22 @@ use net.tls.{TlsStream, tlsConnectWithTimeout}
 use net.ws.{WsConn, wsUpgradeClient}
 use net.http.HttpHeader
 
-def formatExtraHeaders(headers: List HttpHeader): String = {
+verified def formatExtraHeaders(headers: List HttpHeader): String = {
     let out = bufNew();
-    formatExtraRec(out, headers);
+    let cur = cellNew(headers);
+    while (match cellGet(cur) { Nil -> false, _ -> true }) {
+        match cellGet(cur) {
+            Cons(HttpHeader(k, v), rest) -> {
+                bufPushStr(out, k);
+                bufPushStr(out, ": ");
+                bufPushStr(out, v);
+                bufPushStr(out, "\r\n");
+                cellSet(cur, rest)
+            },
+            Nil -> (),
+        }
+    };
     bufToString(out)
-}
-
-def formatExtraRec(out: std.buf.StringBuf, headers: List HttpHeader): Void = match headers {
-    Nil -> (),
-    Cons(HttpHeader(k, v), rest) -> {
-        bufPushStr(out, k);
-        bufPushStr(out, ": ");
-        bufPushStr(out, v);
-        bufPushStr(out, "\r\n");
-        formatExtraRec(out, rest)
-    },
 }
 
 pub def wssConnect(host: String, port: Int, path: String): Result (WsConn TlsStream) String =
