@@ -24,7 +24,7 @@ pub data WsConn s {
 
 // ---- Pure-Geisha SHA-1 (FIPS 180-4) for RFC 6455 handshake ----
 
-verified def rotl32(x: Int, n: Int): Int
+verified def rotl32(x: Int32, n: Int): Int32
     requires n >= 0 && n <= 32
 = (x << n) | (x >>> (32 - n))
 
@@ -63,14 +63,14 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
     let totalLen64 = ((msgLen64 + intToI64(9) + intToI64(63)) / intToI64(64)) * intToI64(64);
     let numBlocks = i64ToInt(totalLen64 / intToI64(64));
 
-    let h0 = cellNew(1732584193);
-    let h1 = cellNew(-271733879);
-    let h2 = cellNew(-1732584194);
-    let h3 = cellNew(271733878);
-    let h4 = cellNew(-1009589776);
+    let h0 = cellNew(1732584193i32);
+    let h1 = cellNew(-271733879i32);
+    let h2 = cellNew(-1732584194i32);
+    let h3 = cellNew(271733878i32);
+    let h4 = cellNew(-1009589776i32);
 
     let block = arrayNew(64, 0);
-    let w = arrayNew(80, 0);
+    let w = arrayNew(80, 0i32);
     let bi = cellNew(0);
     while (cellGet(bi) < numBlocks)
         invariant 0 <= cellGet(bi) && cellGet(bi) <= numBlocks
@@ -108,10 +108,10 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
             decreases 16 - cellGet(j)
         {
             let jk = cellGet(j);
-            let b0 = arrayGet(block, jk * 4);
-            let b1 = arrayGet(block, jk * 4 + 1);
-            let b2 = arrayGet(block, jk * 4 + 2);
-            let b3 = arrayGet(block, jk * 4 + 3);
+            let b0 = intToI32(arrayGet(block, jk * 4));
+            let b1 = intToI32(arrayGet(block, jk * 4 + 1));
+            let b2 = intToI32(arrayGet(block, jk * 4 + 2));
+            let b3 = intToI32(arrayGet(block, jk * 4 + 3));
             arraySet(w, jk, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3);
             cellSet(j, jk + 1)
         };
@@ -144,13 +144,13 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
             let dv = cellGet(d);
             let ev = cellGet(e);
             let fk = if (round < 20) {
-                ((bv & cv) | ((~bv) & dv)) + 1518500249
+                ((bv & cv) | ((~bv) & dv)) + 1518500249i32
             } else if (round < 40) {
-                (bv ^ cv ^ dv) + 1859775393
+                (bv ^ cv ^ dv) + 1859775393i32
             } else if (round < 60) {
-                ((bv & cv) | (bv & dv) | (cv & dv)) + (-1894007588)
+                ((bv & cv) | (bv & dv) | (cv & dv)) + (-1894007588i32)
             } else {
-                (bv ^ cv ^ dv) + (-899497514)
+                (bv ^ cv ^ dv) + (-899497514i32)
             };
             let temp = rotl32(av, 5) + fk + ev + arrayGet(w, round);
             cellSet(e, dv);
@@ -169,7 +169,7 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
         cellSet(bi, cellGet(bi) + 1)
     };
 
-    let words = arrayNew(5, 0);
+    let words = arrayNew(5, 0i32);
     arraySet(words, 0, cellGet(h0));
     arraySet(words, 1, cellGet(h1));
     arraySet(words, 2, cellGet(h2));
@@ -182,10 +182,10 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
     {
         let wk = cellGet(wi);
         let word = arrayGet(words, wk);
-        arraySet(digest, wk * 4, (word >>> 24) & 255);
-        arraySet(digest, wk * 4 + 1, (word >>> 16) & 255);
-        arraySet(digest, wk * 4 + 2, (word >>> 8) & 255);
-        arraySet(digest, wk * 4 + 3, word & 255);
+        arraySet(digest, wk * 4, i32ToInt((word >>> 24) & 255i32));
+        arraySet(digest, wk * 4 + 1, i32ToInt((word >>> 16) & 255i32));
+        arraySet(digest, wk * 4 + 2, i32ToInt((word >>> 8) & 255i32));
+        arraySet(digest, wk * 4 + 3, i32ToInt(word & 255i32));
         cellSet(wi, wk + 1)
     }
 }
