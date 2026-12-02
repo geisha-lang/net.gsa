@@ -24,9 +24,14 @@ pub data WsConn s {
 
 // ---- Pure-Geisha SHA-1 (FIPS 180-4) for RFC 6455 handshake ----
 
+verified def u32(x: Int): Int = x & 4294967295
+
 verified def rotl32(x: Int, n: Int): Int
     requires n >= 0 && n <= 32
-= (x << n) | (x >>> (32 - n))
+= {
+    let ux = u32(x);
+    u32((ux << n) | (ux >>> (32 - n)))
+}
 
 verified def isAsciiSpace(b: Int): Bool =
     b == 32 || b == 9 || b == 10 || b == 13
@@ -64,10 +69,10 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
     let numBlocks = i64ToInt(totalLen64 / intToI64(64));
 
     let h0 = cellNew(1732584193);
-    let h1 = cellNew(-271733879);
-    let h2 = cellNew(-1732584194);
+    let h1 = cellNew(4023233417);
+    let h2 = cellNew(2562383102);
     let h3 = cellNew(271733878);
-    let h4 = cellNew(-1009589776);
+    let h4 = cellNew(3285377520);
 
     let block = arrayNew(64, 0);
     let w = arrayNew(80, 0);
@@ -144,15 +149,15 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
             let dv = cellGet(d);
             let ev = cellGet(e);
             let fk = if (round < 20) {
-                ((bv & cv) | ((~bv) & dv)) + 1518500249
+                u32(((bv & cv) | (u32(~bv) & dv)) + 1518500249)
             } else if (round < 40) {
-                (bv ^ cv ^ dv) + 1859775393
+                u32((bv ^ cv ^ dv) + 1859775393)
             } else if (round < 60) {
-                ((bv & cv) | (bv & dv) | (cv & dv)) + (-1894007588)
+                u32(((bv & cv) | (bv & dv) | (cv & dv)) + 2400959708)
             } else {
-                (bv ^ cv ^ dv) + (-899497514)
+                u32((bv ^ cv ^ dv) + 3395469782)
             };
-            let temp = rotl32(av, 5) + fk + ev + arrayGet(w, round);
+            let temp = u32(rotl32(av, 5) + fk + ev + arrayGet(w, round));
             cellSet(e, dv);
             cellSet(d, cv);
             cellSet(c, rotl32(bv, 30));
@@ -161,11 +166,11 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
             cellSet(r, round + 1)
         };
 
-        cellSet(h0, cellGet(h0) + cellGet(a));
-        cellSet(h1, cellGet(h1) + cellGet(b));
-        cellSet(h2, cellGet(h2) + cellGet(c));
-        cellSet(h3, cellGet(h3) + cellGet(d));
-        cellSet(h4, cellGet(h4) + cellGet(e));
+        cellSet(h0, u32(cellGet(h0) + cellGet(a)));
+        cellSet(h1, u32(cellGet(h1) + cellGet(b)));
+        cellSet(h2, u32(cellGet(h2) + cellGet(c)));
+        cellSet(h3, u32(cellGet(h3) + cellGet(d)));
+        cellSet(h4, u32(cellGet(h4) + cellGet(e)));
         cellSet(bi, cellGet(bi) + 1)
     };
 
