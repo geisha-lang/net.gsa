@@ -6,13 +6,13 @@ use std.result.{Result, Ok, Err}
 use std.buf.{bufNew, bufPushStr, bufToString}
 use net.stream.ByteStream
 
-extern "gs_tls_connect_ex" def c_raw_tls_connect_ex(host: String, port: Int32, verify: Int32, timeoutMs: Int32): Int64
-extern "gs_tls_read" def c_raw_tls_read(handle: Int64, buf: Ptr, cap: Int32): Int32
-extern "gs_tls_peek" def c_raw_tls_peek(handle: Int64, buf: Ptr, cap: Int32): Int32
-extern "gs_tls_write" def c_raw_tls_write(handle: Int64, buf: Ptr, len: Int32): Int32
-extern "gs_tls_write_str" def c_raw_tls_write_str(handle: Int64, buf: String, len: Int32): Int32
-extern "gs_tls_close" def c_raw_tls_close(handle: Int64): Int32
-extern "gs_tls_last_error" def c_tls_last_error(): String
+extern "sdr_tls_connect_ex" def c_raw_tls_connect_ex(host: String, port: Int32, verify: Int32, timeoutMs: Int32): Int64
+extern "sdr_tls_read" def c_raw_tls_read(handle: Int64, buf: Ptr, cap: Int32): Int32
+extern "sdr_tls_peek" def c_raw_tls_peek(handle: Int64, buf: Ptr, cap: Int32): Int32
+extern "sdr_tls_write" def c_raw_tls_write(handle: Int64, buf: Ptr, len: Int32): Int32
+extern "sdr_tls_write_str" def c_raw_tls_write_str(handle: Int64, buf: String, len: Int32): Int32
+extern "sdr_tls_close" def c_raw_tls_close(handle: Int64): Int32
+extern "sdr_tls_last_error" def c_tls_last_error(): String
 def c_tls_connect_ex(host: String, port: Int, verify: Int, timeoutMs: Int): Int64 = c_raw_tls_connect_ex(host, intToI32(port), intToI32(verify), intToI32(timeoutMs))
 def c_tls_read(handle: Int64, buf: Ptr, cap: Int): Int = i32ToInt(c_raw_tls_read(handle, buf, intToI32(cap)))
 def c_tls_peek(handle: Int64, buf: Ptr, cap: Int): Int = i32ToInt(c_raw_tls_peek(handle, buf, intToI32(cap)))

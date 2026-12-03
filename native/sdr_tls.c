@@ -26,15 +26,15 @@ typedef struct {
     int fd;
     SSL_CTX *ctx;
     SSL *ssl;
-} gs_tls_conn_t;
+} sdr_tls_conn_t;
 
-#define GS_TLS_MAX_CONNS 1024
+#define SDR_TLS_MAX_CONNS 1024
 
 static pthread_mutex_t g_tls_mu = PTHREAD_MUTEX_INITIALIZER;
-static gs_tls_conn_t *g_tls_slots[GS_TLS_MAX_CONNS];
+static sdr_tls_conn_t *g_tls_slots[SDR_TLS_MAX_CONNS];
 static _Thread_local char g_tls_err[512];
 
-static void gs_tls_set_err(const char *msg)
+static void sdr_tls_set_err(const char *msg)
 {
     if (msg == NULL) {
         g_tls_err[0] = '\0';
@@ -43,7 +43,7 @@ static void gs_tls_set_err(const char *msg)
     snprintf(g_tls_err, sizeof(g_tls_err), "%s", msg);
 }
 
-static void gs_tls_set_ssl_err(const char *prefix)
+static void sdr_tls_set_ssl_err(const char *prefix)
 {
     unsigned long code = ERR_get_error();
     if (code != 0) {
@@ -55,15 +55,15 @@ static void gs_tls_set_ssl_err(const char *prefix)
     }
 }
 
-const char *gs_tls_last_error(void)
+const char *sdr_tls_last_error(void)
 {
     return g_tls_err;
 }
 
-static int64_t gs_tls_alloc_slot(gs_tls_conn_t *c)
+static int64_t sdr_tls_alloc_slot(sdr_tls_conn_t *c)
 {
     pthread_mutex_lock(&g_tls_mu);
-    for (int i = 1; i < GS_TLS_MAX_CONNS; i++) {
+    for (int i = 1; i < SDR_TLS_MAX_CONNS; i++) {
         if (g_tls_slots[i] == NULL) {
             g_tls_slots[i] = c;
             pthread_mutex_unlock(&g_tls_mu);
@@ -74,26 +74,26 @@ static int64_t gs_tls_alloc_slot(gs_tls_conn_t *c)
     return -1;
 }
 
-static gs_tls_conn_t *gs_tls_get_slot(int64_t handle)
+static sdr_tls_conn_t *sdr_tls_get_slot(int64_t handle)
 {
-    if (handle <= 0 || handle >= GS_TLS_MAX_CONNS) return NULL;
+    if (handle <= 0 || handle >= SDR_TLS_MAX_CONNS) return NULL;
     pthread_mutex_lock(&g_tls_mu);
-    gs_tls_conn_t *c = g_tls_slots[handle];
+    sdr_tls_conn_t *c = g_tls_slots[handle];
     pthread_mutex_unlock(&g_tls_mu);
     return c;
 }
 
-static gs_tls_conn_t *gs_tls_take_slot(int64_t handle)
+static sdr_tls_conn_t *sdr_tls_take_slot(int64_t handle)
 {
-    if (handle <= 0 || handle >= GS_TLS_MAX_CONNS) return NULL;
+    if (handle <= 0 || handle >= SDR_TLS_MAX_CONNS) return NULL;
     pthread_mutex_lock(&g_tls_mu);
-    gs_tls_conn_t *c = g_tls_slots[handle];
+    sdr_tls_conn_t *c = g_tls_slots[handle];
     g_tls_slots[handle] = NULL;
     pthread_mutex_unlock(&g_tls_mu);
     return c;
 }
 
-static int gs_tls_tcp_dial(const char *host, int32_t port, int32_t timeout_ms)
+static int sdr_tls_tcp_dial(const char *host, int32_t port, int32_t timeout_ms)
 {
     char port_str[16];
     snprintf(port_str, sizeof(port_str), "%d", port);
@@ -141,20 +141,20 @@ static int gs_tls_tcp_dial(const char *host, int32_t port, int32_t timeout_ms)
     return fd;
 }
 
-int64_t gs_tls_connect_ex(const char *host, int32_t port, int32_t verify, int32_t timeout_ms)
+int64_t sdr_tls_connect_ex(const char *host, int32_t port, int32_t verify, int32_t timeout_ms)
 {
     if (host == NULL || host[0] == '\0' || port <= 0 || port > 65535) {
-        gs_tls_set_err("invalid host or port");
+        sdr_tls_set_err("invalid host or port");
         return -1;
     }
     g_tls_err[0] = '\0';
 
-    int fd = gs_tls_tcp_dial(host, port, timeout_ms);
+    int fd = sdr_tls_tcp_dial(host, port, timeout_ms);
     if (fd < 0) return -1;
 
     SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
     if (ctx == NULL) {
-        gs_tls_set_ssl_err("SSL_CTX_new failed");
+        sdr_tls_set_ssl_err("SSL_CTX_new failed");
         close(fd);
         return -1;
     }
@@ -163,7 +163,7 @@ int64_t gs_tls_connect_ex(const char *host, int32_t port, int32_t verify, int32_
 
     if (verify != 0) {
         if (SSL_CTX_set_default_verify_paths(ctx) != 1) {
-            gs_tls_set_ssl_err("SSL_CTX_set_default_verify_paths failed");
+            sdr_tls_set_ssl_err("SSL_CTX_set_default_verify_paths failed");
             SSL_CTX_free(ctx);
             close(fd);
             return -1;
@@ -175,7 +175,7 @@ int64_t gs_tls_connect_ex(const char *host, int32_t port, int32_t verify, int32_
 
     SSL *ssl = SSL_new(ctx);
     if (ssl == NULL) {
-        gs_tls_set_ssl_err("SSL_new failed");
+        sdr_tls_set_ssl_err("SSL_new failed");
         SSL_CTX_free(ctx);
         close(fd);
         return -1;
@@ -188,16 +188,16 @@ int64_t gs_tls_connect_ex(const char *host, int32_t port, int32_t verify, int32_
     SSL_set_fd(ssl, fd);
 
     if (SSL_connect(ssl) != 1) {
-        gs_tls_set_ssl_err("TLS handshake failed");
+        sdr_tls_set_ssl_err("TLS handshake failed");
         SSL_free(ssl);
         SSL_CTX_free(ctx);
         close(fd);
         return -1;
     }
 
-    gs_tls_conn_t *c = (gs_tls_conn_t *)malloc(sizeof(gs_tls_conn_t));
+    sdr_tls_conn_t *c = (sdr_tls_conn_t *)malloc(sizeof(sdr_tls_conn_t));
     if (c == NULL) {
-        gs_tls_set_err("out of memory");
+        sdr_tls_set_err("out of memory");
         SSL_shutdown(ssl);
         SSL_free(ssl);
         SSL_CTX_free(ctx);
@@ -208,9 +208,9 @@ int64_t gs_tls_connect_ex(const char *host, int32_t port, int32_t verify, int32_
     c->ctx = ctx;
     c->ssl = ssl;
 
-    int64_t handle = gs_tls_alloc_slot(c);
+    int64_t handle = sdr_tls_alloc_slot(c);
     if (handle < 0) {
-        gs_tls_set_err("too many open TLS connections");
+        sdr_tls_set_err("too many open TLS connections");
         SSL_shutdown(ssl);
         SSL_free(ssl);
         SSL_CTX_free(ctx);
@@ -221,11 +221,11 @@ int64_t gs_tls_connect_ex(const char *host, int32_t port, int32_t verify, int32_
     return handle;
 }
 
-int32_t gs_tls_read(int64_t handle, void *buf, int32_t cap)
+int32_t sdr_tls_read(int64_t handle, void *buf, int32_t cap)
 {
-    gs_tls_conn_t *c = gs_tls_get_slot(handle);
+    sdr_tls_conn_t *c = sdr_tls_get_slot(handle);
     if (c == NULL || buf == NULL || cap <= 0) {
-        gs_tls_set_err("invalid TLS handle or buffer");
+        sdr_tls_set_err("invalid TLS handle or buffer");
         return -1;
     }
     for (;;) {
@@ -236,16 +236,16 @@ int32_t gs_tls_read(int64_t handle, void *buf, int32_t cap)
         if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) continue;
         if (err == SSL_ERROR_SYSCALL && errno == EINTR) continue;
         if (err == SSL_ERROR_SYSCALL && n == 0) return 0;
-        gs_tls_set_ssl_err("TLS read failed");
+        sdr_tls_set_ssl_err("TLS read failed");
         return -1;
     }
 }
 
-int32_t gs_tls_peek(int64_t handle, void *buf, int32_t cap)
+int32_t sdr_tls_peek(int64_t handle, void *buf, int32_t cap)
 {
-    gs_tls_conn_t *c = gs_tls_get_slot(handle);
+    sdr_tls_conn_t *c = sdr_tls_get_slot(handle);
     if (c == NULL || buf == NULL || cap <= 0) {
-        gs_tls_set_err("invalid TLS handle or buffer");
+        sdr_tls_set_err("invalid TLS handle or buffer");
         return -1;
     }
     for (;;) {
@@ -256,16 +256,16 @@ int32_t gs_tls_peek(int64_t handle, void *buf, int32_t cap)
         if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) continue;
         if (err == SSL_ERROR_SYSCALL && errno == EINTR) continue;
         if (err == SSL_ERROR_SYSCALL && n == 0) return 0;
-        gs_tls_set_ssl_err("TLS peek failed");
+        sdr_tls_set_ssl_err("TLS peek failed");
         return -1;
     }
 }
 
-int32_t gs_tls_write(int64_t handle, const void *buf, int32_t len)
+int32_t sdr_tls_write(int64_t handle, const void *buf, int32_t len)
 {
-    gs_tls_conn_t *c = gs_tls_get_slot(handle);
+    sdr_tls_conn_t *c = sdr_tls_get_slot(handle);
     if (c == NULL || (buf == NULL && len > 0) || len < 0) {
-        gs_tls_set_err("invalid TLS handle or buffer");
+        sdr_tls_set_err("invalid TLS handle or buffer");
         return -1;
     }
     int32_t total = 0;
@@ -279,20 +279,20 @@ int32_t gs_tls_write(int64_t handle, const void *buf, int32_t len)
         int err = SSL_get_error(c->ssl, n);
         if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) continue;
         if (err == SSL_ERROR_SYSCALL && errno == EINTR) continue;
-        gs_tls_set_ssl_err("TLS write failed");
+        sdr_tls_set_ssl_err("TLS write failed");
         return -1;
     }
     return total;
 }
 
-int32_t gs_tls_write_str(int64_t handle, const char *s, int32_t len)
+int32_t sdr_tls_write_str(int64_t handle, const char *s, int32_t len)
 {
-    return gs_tls_write(handle, (const void *)s, len);
+    return sdr_tls_write(handle, (const void *)s, len);
 }
 
-int32_t gs_tls_close(int64_t handle)
+int32_t sdr_tls_close(int64_t handle)
 {
-    gs_tls_conn_t *c = gs_tls_take_slot(handle);
+    sdr_tls_conn_t *c = sdr_tls_take_slot(handle);
     if (c == NULL) return 0;
     SSL_shutdown(c->ssl);
     SSL_free(c->ssl);

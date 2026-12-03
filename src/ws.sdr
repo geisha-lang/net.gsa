@@ -1,4 +1,4 @@
-// Pure-Geisha RFC 6455 WebSocket server & client (`net.ws`) generic over `ByteStream`.
+// Pure-Sidra RFC 6455 WebSocket server & client (`net.ws`) generic over `ByteStream`.
 // Zero OpenSSL dependency: works over plain `TcpStream` (`ws://`) and `TlsStream` (`wss://` via `net.wss`).
 
 use std.option.{Option, Some, None}
@@ -22,7 +22,7 @@ pub data WsConn s {
     WsConn(s),
 }
 
-// ---- Pure-Geisha SHA-1 (FIPS 180-4) for RFC 6455 handshake ----
+// ---- Pure-Sidra SHA-1 (FIPS 180-4) for RFC 6455 handshake ----
 
 verified def rotl32(x: Int32, n: Int): Int32
     requires n >= 0 && n <= 32
