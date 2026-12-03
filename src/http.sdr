@@ -548,7 +548,11 @@ pub verified def decodeChunkedBody(raw: String): Result String String = {
                     },
             }
         };
-        cellSet(pos, nextPos)
+        if (nextPos > start && nextPos <= n) cellSet(pos, nextPos)
+        else {
+            cellSet(failed, true);
+            cellSet(pos, n)
+        }
     };
     if (cellGet(failed)) Err(cellGet(err))
     else Ok(bufToString(out))
