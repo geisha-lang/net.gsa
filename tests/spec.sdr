@@ -1,4 +1,4 @@
-// Verification suite for `net.gsa` (`tests/spec.gsa`).
+// Verification suite for `net.sdr` (`tests/spec.sdr`).
 
 use std.option.{Some, None}
 use std.result.{Result, Ok, Err}
@@ -41,14 +41,14 @@ def testLoopbackWs(): Result Void String = {
     });
 
     let c = wsConnect("127.0.0.1", port, "/chat")?;
-    wsSendTextMasked(c, "hello-net-gsa")?;
+    wsSendTextMasked(c, "hello-net-sdr")?;
     let reply = wsRecv(c)?;
     wsClose(c);
     let _ = await(srv)?;
     tcpCloseListener(listener);
 
     match reply {
-        WsText(s) -> assertTrue("WS loopback echo", s == "echo:hello-net-gsa")?,
+        WsText(s) -> assertTrue("WS loopback echo", s == "echo:hello-net-sdr")?,
         _ -> assertTrue("expected WsText", false)?,
     };
     printLn("  [PASS] net.ws: concurrent RFC 6455 loopback server + client over ByteStream");
@@ -157,7 +157,7 @@ def testLiveHttps(): Result Void String = {
 }
 
 def main(): Void = {
-    printLn("Running net.gsa test suite...");
+    printLn("Running net.sdr test suite...");
     match testLoopbackWs() {
         Err(e) -> { eprintLn("FAIL: " + e); exit(1) },
         Ok(_) ->
@@ -166,7 +166,7 @@ def main(): Void = {
                 Ok(_) ->
                     match testLiveHttps() {
                         Err(e) -> { eprintLn("FAIL: " + e); exit(1) },
-                        Ok(_) -> printLn("net.gsa: all tests passed!"),
+                        Ok(_) -> printLn("net.sdr: all tests passed!"),
                     },
             },
     }

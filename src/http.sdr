@@ -548,7 +548,11 @@ pub verified def decodeChunkedBody(raw: String): Result String String = {
                     },
             }
         };
-        cellSet(pos, nextPos)
+        if (nextPos > start && nextPos <= n) cellSet(pos, nextPos)
+        else {
+            cellSet(failed, true);
+            cellSet(pos, n)
+        }
     };
     if (cellGet(failed)) Err(cellGet(err))
     else Ok(bufToString(out))
@@ -639,7 +643,7 @@ pub verified def buildHttpRequest(
         bufPushStr(req, "\r\n")
     } else ();
     if (!hasHeaderName(headers, "user-agent")) {
-        bufPushStr(req, "User-Agent: net.gsa/0.1\r\n")
+        bufPushStr(req, "User-Agent: net.sdr/0.1\r\n")
     } else ();
     if (!hasHeaderName(headers, "connection")) {
         bufPushStr(req, "Connection: close\r\n")

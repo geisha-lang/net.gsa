@@ -1,4 +1,4 @@
-// Pure-Geisha RFC 6455 WebSocket server & client (`net.ws`) generic over `ByteStream`.
+// Pure-Sidra RFC 6455 WebSocket server & client (`net.ws`) generic over `ByteStream`.
 // Zero OpenSSL dependency: works over plain `TcpStream` (`ws://`) and `TlsStream` (`wss://` via `net.wss`).
 
 use std.option.{Option, Some, None}
@@ -22,7 +22,7 @@ pub data WsConn s {
     WsConn(s),
 }
 
-// ---- Pure-Geisha SHA-1 (FIPS 180-4) for RFC 6455 handshake ----
+// ---- Pure-Sidra SHA-1 (FIPS 180-4) for RFC 6455 handshake ----
 
 verified def rotl32(x: Int32, n: Int): Int32
     requires n >= 0 && n <= 32
@@ -58,6 +58,9 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
 = {
     let n1 = strLen(part1);
     let n2 = strLen(part2);
+    if (n1 < 0 || n2 < 0 || n1 > 1073741824 || n2 > 1073741824) {
+        ()
+    } else {
     let n1_64 = intToI64(n1);
     let msgLen64 = n1_64 + intToI64(n2);
     let totalLen64 = ((msgLen64 + intToI64(9) + intToI64(63)) / intToI64(64)) * intToI64(64);
@@ -187,6 +190,7 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
         arraySet(digest, wk * 4 + 2, i32ToInt((word >>> 8) & 255i32));
         arraySet(digest, wk * 4 + 3, i32ToInt(word & 255i32));
         cellSet(wi, wk + 1)
+    }
     }
 }
 
