@@ -58,6 +58,9 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
 = {
     let n1 = strLen(part1);
     let n2 = strLen(part2);
+    if (n1 < 0 || n2 < 0 || n1 > 1073741824 || n2 > 1073741824) {
+        ()
+    } else {
     let n1_64 = intToI64(n1);
     let msgLen64 = n1_64 + intToI64(n2);
     let totalLen64 = ((msgLen64 + intToI64(9) + intToI64(63)) / intToI64(64)) * intToI64(64);
@@ -187,6 +190,7 @@ verified def sha1Into2(part1: String, part2: String, digest: MutArray Int): Void
         arraySet(digest, wk * 4 + 2, i32ToInt((word >>> 8) & 255i32));
         arraySet(digest, wk * 4 + 3, i32ToInt(word & 255i32));
         cellSet(wi, wk + 1)
+    }
     }
 }
 
